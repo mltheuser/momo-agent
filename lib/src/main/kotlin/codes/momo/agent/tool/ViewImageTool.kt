@@ -35,7 +35,7 @@ internal class ViewImageTool(spec: ToolSpec, private val client: AiRouterClient)
     private suspend fun rejectionOf(image: ModelContent.Media, context: ToolContext): String? {
         val reachesTheModel = image.fitsIn(maxResultChars)
         if (!reachesTheModel) return null
-        val answeringInOneToken = context.chatSettings.copy(maxTokens = 1)
+        val answeringInOneToken = context.chatSettings.copy(maxTokens = 16)
         return try {
             client.chat.send(answeringInOneToken, context.conversationAnsweredWith(image))
             null
