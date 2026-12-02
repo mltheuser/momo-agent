@@ -8,12 +8,8 @@ on the host, in the workspace folder, with the host's environment variables.
 - For isolation, run the whole stack inside a container you own. Give it a reaping pid 1 so background processes a run leaves behind do not stay zombies.
 - Commands run in the server's process group.
 
-On a bash timeout or cancellation, the runner sends `SIGTERM` to the shell and the
-descendants it can find. It gives them up to two seconds in total to exit before
-sending `SIGKILL` to survivors. It drains output during shutdown, but output written
-after the shell exits may be lost. This is best effort: processes started during
-cleanup, reparented processes, or ones the server cannot signal may survive. A normal shell exit
-leaves background jobs alone.
+On timeout or Stop, momo-agent tries to stop the running command and its children.
+Some processes may survive; check before retrying.
 
 ## Host requirements
 

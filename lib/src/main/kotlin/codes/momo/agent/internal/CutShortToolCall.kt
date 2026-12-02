@@ -54,6 +54,10 @@ internal fun CutShortToolCall.cutShortByRunEnd(runStatus: RunResult.Status): Str
             "Error: prompt not delivered — $cut before this call could execute. The subagent never received " +
                 "this message; prompt it again to deliver it."
 
+        started && toolName == "bash" && runStatus == RunResult.Status.STOPPED ->
+            "Error: $cut while the command was executing. Some processes may still be running. " +
+                "Check for them and for partial changes before retrying."
+
         started ->
             "Error: tool execution cut short — $cut while this call was executing; it may have taken partial effect."
 

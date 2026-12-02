@@ -32,8 +32,8 @@ internal class BashTool(spec: ToolSpec, workspacePath: String, privilege: Privil
 
             is ExecResult.TimedOut ->
                 ToolResult.TimedOut(
-                    "the command exceeded its timeout of ${args.timeout}. Detached or elevated processes may still " +
-                        "be running. Check what changed and why it ran long before repeating it.\n" +
+                    "the command exceeded its timeout of ${args.timeout}. Some processes may still be running. " +
+                        "Check for them and for partial changes before retrying.\n" +
                         "Output captured (unflushed output may be missing):\n" +
                         result.formatStreams(),
                 )
@@ -75,9 +75,9 @@ private fun bashDescription(workspacePath: String, privilege: Privilege): String
         call is gone by the next, and the working directory is back at the workspace root. Chain
         dependent steps into a single command with `&&`.
 
-        On timeout, the shell and its known descendants are asked to terminate, then survivors are
-        force-killed after a short grace period. A timeout is an error with the output captured so far.
-        On normal shell exit the call returns without stopping background processes, but their stdout
+        On timeout or Stop, momo-agent tries to stop the running command and its children. Some processes
+        may survive; check before retrying. A timeout is an error with the output captured so far.
+        When the shell exits on its own, the call returns without stopping background processes, but their stdout
         and stderr are closed. Redirect BOTH streams to a file or /dev/null for long-running jobs.
     """.trimIndent()
     return listOf(
