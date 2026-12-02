@@ -204,9 +204,9 @@ class RouterFailureLiveTest {
     @Test
     @DisplayName(
         "A bash call naming no timeout is refused with what the tool takes; " +
-            "a command outliving its timeout is killed and answered with its output so far"
+            "a command that exits during timeout cleanup still times out, with its output"
     )
-    fun aCommandOutlivingItsTimeoutIsKilled() = withFaultyServer { http ->
+    fun aCommandCleaningUpAtItsTimeoutStillTimesOut() = withFaultyServer { http ->
         val id = http.createSession(harnessPath(tempDir), localWorkspace(tempDir, "hanging")).id
         router.script(
             Reply.toolCalls(toolCall("unbounded", "bash", "command" to HANGING_COMMAND)),
@@ -221,11 +221,12 @@ class RouterFailureLiveTest {
         assertEquals(AgentEvent.ToolCallFinished.Outcome.ERROR, refused.outcome)
         assertContains(refused.resultText, "'timeout' is required", message = "the refusal names the missing argument")
         assertContains(refused.resultText, "10m", message = "and shows how to write it, from the tool's own schema")
-        val killed = results.getValue("hanging")
-        assertEquals(AgentEvent.ToolCallFinished.Outcome.TIMED_OUT, killed.outcome)
-        assertContains(killed.resultText, "timeout of 2s", message = "the model is told which limit ended the command")
-        assertContains(killed.resultText, PRINTED_BEFORE_HANGING, message = "the output so far is not lost")
-        assertTrue(killed.duration < 10.seconds, "the command was ended at its timeout, not after its sleep")
+        val timedOut = results.getValue("hanging")
+        assertEquals(AgentEvent.ToolCallFinished.Outcome.TIMED_OUT, timedOut.outcome)
+        assertContains(timedOut.resultText, "timeout of 2s", message = "the model is told which limit expired")
+        assertContains(timedOut.resultText, PRINTED_BEFORE_HANGING, message = "the output so far is not lost")
+        assertContains(timedOut.resultText, CLEANUP_OUTPUT, message = "the shell could flush output before exiting")
+        assertTrue(timedOut.duration < 10.seconds, "the command was ended at its timeout, not after its sleep")
         val finished = assertIs<AgentEvent.RunFinished>(events.last())
         assertEquals(RunResult.Status.COMPLETED, finished.status, "a timed-out command does not end the run")
         assertContains(assertNotNull(finished.finalMessage), PRINTED_BEFORE_HANGING, message = "the model read it")
@@ -266,7 +267,10 @@ private const val SECOND_WORD: String = "XYZZY"
 
 private const val PRINTED_BEFORE_HANGING: String = "frotz-4417"
 
-private const val HANGING_COMMAND: String = "echo $PRINTED_BEFORE_HANGING; sleep 20"
+private const val CLEANUP_OUTPUT: String = "flushed-913"
+
+private const val HANGING_COMMAND: String =
+    "trap 'sleep 0.1; echo $CLEANUP_OUTPUT; exit 0' TERM; echo $PRINTED_BEFORE_HANGING; sleep 20 & wait"
 
 private fun writeImageWiderThanTheProviderTakes(path: Path) {
     check(ImageIO.write(BufferedImage(9000, 10, BufferedImage.TYPE_INT_RGB), "png", path.toFile()))

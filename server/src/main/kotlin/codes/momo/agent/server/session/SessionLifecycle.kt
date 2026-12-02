@@ -8,6 +8,7 @@ import codes.momo.agent.server.storage.ifReadable
 import codes.momo.agent.server.storage.pathTo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -51,6 +52,8 @@ internal suspend fun SessionRegistry.delete(id: String) {
 
 internal fun SessionRegistry.shutdown() {
     runBlocking {
-        ids.mapNotNull { entryOrNull(it)?.run }.forEach { run -> runCatching { run.abort() } }
+        ids.mapNotNull { entryOrNull(it)?.run }.forEach { run ->
+            launch { runCatching { run.abort() } }
+        }
     }
 }

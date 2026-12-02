@@ -8,6 +8,7 @@ import codes.momo.agent.server.rig.LiveServerProcess
 import codes.momo.agent.server.rig.assertRejected
 import codes.momo.agent.server.rig.awaitLogged
 import codes.momo.agent.server.rig.awaitRunEnd
+import codes.momo.agent.server.rig.awaited
 import codes.momo.agent.server.rig.createSession
 import codes.momo.agent.server.rig.events
 import codes.momo.agent.server.rig.liveHttpClient
@@ -25,8 +26,12 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -39,8 +44,17 @@ class RunControlLiveTest {
     @Test
     @DisplayName("Mid-run, prompt/rewind/retry are 409s that change nothing; a stop ends the run stopped and idle")
     fun inFlightGuardsThenStop() = withLiveServer { http ->
-        val id = http.createSession(liveHarness(tempDir), localWorkspace(tempDir, "stopped")).id
-        assertEquals(SessionStatus.RUNNING, http.prompt(id, SLOW_PROMPT).status)
+        val workspace = Path.of(localWorkspace(tempDir, "stopped"))
+        workspace.resolve("worker.sh").writeText(
+            """
+            trap 'rm worker.pid; exit 0' TERM
+            bash -c 'trap "" TERM; echo $$ > pid.tmp; mv pid.tmp worker.pid; exec sleep 180' &
+            wait
+            """.trimIndent(),
+        )
+        val command = "bash worker.sh"
+        val id = http.createSession(liveHarness(tempDir), workspace.toString()).id
+        assertEquals(SessionStatus.RUNNING, http.prompt(id, promptToRun(command)).status)
         val beforeGuards = http.awaitLogged<AgentEvent.ToolCallStarted>(id)
         val runStart = beforeGuards.first { it is AgentEvent.RunStarted }.sequenceId
 
@@ -52,8 +66,15 @@ class RunControlLiveTest {
             .assertRejected("conflict", "a retry during a run", status = HttpStatusCode.Conflict)
         assertEquals(SessionStatus.RUNNING, http.sessionInfo(id).status, "the guards left the run in flight")
 
+        val pidFile = workspace.resolve("worker.pid")
+        awaited("the worker starting its TERM-ignoring child") { pidFile.takeIf { it.exists() } }
+        val child = ProcessHandle.of(pidFile.readText().trim().toLong()).orElseThrow()
         val stopped = http.stopResponse(id)
         assertEquals(HttpStatusCode.OK, stopped.status)
+        assertFalse(pidFile.exists(), "the worker removed its pid file on stop")
+        awaited("the child being forced to exit even though the worker has exited") {
+            Unit.takeUnless { child.isAlive }
+        }
 
         val events = http.awaitRunEnd(id)
         assertEquals(RunResult.Status.STOPPED, assertIs<AgentEvent.RunFinished>(events.last()).status)
@@ -67,7 +88,7 @@ class RunControlLiveTest {
         assertEquals(SessionStatus.RUNNING, http.prompt(id, RECALL_PROMPT).status)
         val answer = assertIs<AgentEvent.RunFinished>(http.awaitRunEnd(id).last())
         assertEquals(RunResult.Status.COMPLETED, answer.status, "error: ${answer.error}")
-        assertContains(assertNotNull(answer.finalMessage), SLOW_COMMAND, message = "the stopped turn is remembered")
+        assertContains(assertNotNull(answer.finalMessage), command, message = "the stopped turn is remembered")
         assertEquals(SessionStatus.IDLE, http.sessionInfo(id).status)
     }
 
@@ -83,7 +104,7 @@ class RunControlLiveTest {
             liveHttpClient(killed.baseUrl).use { http ->
                 runBlocking {
                     val id = http.createSession(harness, workspace).id
-                    http.prompt(id, SLOW_PROMPT)
+                    http.prompt(id, promptToRun(SLOW_COMMAND))
                     val running = http.awaitLogged<AgentEvent.ToolCallStarted>(id)
                     id to running.last().sequenceId
                 }
@@ -125,8 +146,8 @@ class RunControlLiveTest {
 
 private const val SLOW_COMMAND: String = "sleep 5 && echo done"
 
-private const val SLOW_PROMPT: String =
-    "Using the bash tool, run the command '$SLOW_COMMAND' and then report what it printed."
+private fun promptToRun(command: String): String =
+    "Using the bash tool, run the command '$command' and then report what it printed."
 
 private const val RECALL_PROMPT: String =
     "That command is no longer needed and must not run again. Without using any tools, " +

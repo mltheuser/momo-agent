@@ -12,7 +12,7 @@ internal data class BashArgs(
     val command: String,
     @Serializable(with = CommandTimeout::class)
     @Description(
-        "Longest the command may run, ${CommandTimeout.FORMAT}. " +
+        "Time before shutdown starts, ${CommandTimeout.FORMAT}. " +
             "Set it well above what you expect; finishing early costs nothing.",
     )
     val timeout: Duration,
@@ -32,11 +32,9 @@ internal class BashTool(spec: ToolSpec, workspacePath: String, privilege: Privil
 
             is ExecResult.TimedOut ->
                 ToolResult.TimedOut(
-                    "the command was still running after its timeout of ${args.timeout} and was killed, with the " +
-                        "processes it started, except any that detached or were started with sudo. Check what " +
-                        "it changed and why it ran long before repeating it.\n" +
-                        "Output so far (lost: anything a program or a filter such as tail or grep had not yet " +
-                        "written out):\n" +
+                    "the command exceeded its timeout of ${args.timeout}. Detached or elevated processes may still " +
+                        "be running. Check what changed and why it ran long before repeating it.\n" +
+                        "Output captured (unflushed output may be missing):\n" +
                         result.formatStreams(),
                 )
         }
@@ -77,10 +75,10 @@ private fun bashDescription(workspacePath: String, privilege: Privilege): String
         call is gone by the next, and the working directory is back at the workspace root. Chain
         dependent steps into a single command with `&&`.
 
-        A command still running when its timeout elapses is killed and reported as an error with the
-        output (stdout and stderr) so far. The call returns when the shell exits; background processes outlive it, but their stdout/stderr are closed — a later
-        write to either fails (SIGPIPE). So background long-running processes (e.g. servers) with BOTH
-        streams redirected to a file or /dev/null.
+        On timeout, the shell and its known descendants are asked to terminate, then survivors are
+        force-killed after a short grace period. A timeout is an error with the output captured so far.
+        On normal shell exit the call returns without stopping background processes, but their stdout
+        and stderr are closed. Redirect BOTH streams to a file or /dev/null for long-running jobs.
     """.trimIndent()
     return listOf(
         "Runs a bash command (via `bash -c`) from the workspace root, $workspacePath.",
