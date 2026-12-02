@@ -12,7 +12,7 @@ internal data class BashArgs(
     val command: String,
     @Serializable(with = CommandTimeout::class)
     @Description(
-        "Time before shutdown starts, ${CommandTimeout.FORMAT}. " +
+        "Longest the command may run, ${CommandTimeout.FORMAT}. " +
             "Set it well above what you expect; finishing early costs nothing.",
     )
     val timeout: Duration,
@@ -75,8 +75,8 @@ private fun bashDescription(workspacePath: String, privilege: Privilege): String
         call is gone by the next, and the working directory is back at the workspace root. Chain
         dependent steps into a single command with `&&`.
 
-        On timeout or Stop, momo-agent tries to stop the running command and its children. Some processes
-        may survive; check before retrying. A timeout is an error with the output captured so far.
+        On timeout, the running command and its children are killed.
+
         When the shell exits on its own, the call returns without stopping background processes, but their stdout
         and stderr are closed. Redirect BOTH streams to a file or /dev/null for long-running jobs.
     """.trimIndent()
