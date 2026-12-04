@@ -22,28 +22,13 @@ public sealed interface AgentEvent {
         override val sequenceId: Long,
         override val timestampMillis: Long,
         val sessionId: String,
-        val title: String,
         val harnessPath: String?,
         val workspace: String,
         val parent: String? = null,
         val depth: Int = 0,
-        val settings: RunSettings?,
-    ) : AgentEvent
 
-    @Serializable
-    @SerialName("session_renamed")
-    public data class SessionRenamed(
-        override val sequenceId: Long,
-        override val timestampMillis: Long,
-        val title: String,
-    ) : AgentEvent
-
-    @Serializable
-    @SerialName("selection_changed")
-    public data class SelectionChanged(
-        override val sequenceId: Long,
-        override val timestampMillis: Long,
-        val patch: SelectionPatch,
+        /** What a subagent was spawned with; a root is started without settings. */
+        val settings: RunSettings? = null,
     ) : AgentEvent
 
     @Serializable

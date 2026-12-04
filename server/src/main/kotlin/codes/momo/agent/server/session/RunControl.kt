@@ -5,13 +5,15 @@ import codes.momo.agent.RunResult
 import codes.momo.agent.RunSettings
 import codes.momo.agent.harness.Harness
 import codes.momo.agent.server.cut.retryPlan
+import codes.momo.agent.server.storage.SelectionPatch
+import codes.momo.agent.server.storage.select
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
 
 // Each refusal (a run in flight, a broken harness, a missing tool model, nothing to retry) comes before the
-// first mutation, so a refused request leaves the log as it was. A retry replays settings its run started
+// first mutation, so a refused request leaves the session as it was. A retry replays settings its run started
 // with, so they cover the harness already.
 
 internal suspend fun SessionRegistry.startRun(id: String, prompt: String, settings: RunSettings) {
@@ -20,7 +22,10 @@ internal suspend fun SessionRegistry.startRun(id: String, prompt: String, settin
         tree.requireNoRunInFlight()
         val harness = loadHarness(tree)
         harness.requireToolModels(settings)
-        launchRun(tree, harness) { agent -> agent.send(prompt, settings) }
+        val run = withContext(Dispatchers.IO) {
+            loadRun(tree, harness).also { store.select(id, SelectionPatch.of(settings)) }
+        }
+        launch(tree, run) { agent -> agent.send(prompt, settings) }
     }
 }
 
@@ -32,7 +37,8 @@ internal suspend fun SessionRegistry.retryRun(id: String) {
             val harness = loadHarness(tree)
             val plan = retryPlan(withContext(Dispatchers.IO) { store.readEvents(id) })
             cutTree(tree, plan.lastSurvivingSequenceId)
-            launchRun(tree, harness) { agent -> agent.retry(plan.settings) }
+            val run = withContext(Dispatchers.IO) { loadRun(tree, harness) }
+            launch(tree, run) { agent -> agent.retry(plan.settings) }
         }
     }
 }
@@ -46,12 +52,7 @@ private suspend fun SessionRegistry.loadHarness(tree: SessionTree): Harness = wi
     Harness.load(Path.of(store.readSessionStarted(tree.id).harnessFolder))
 }
 
-private suspend fun SessionRegistry.launchRun(
-    tree: SessionTree,
-    harness: Harness,
-    run: suspend (Agent) -> RunResult,
-) {
-    val active = withContext(Dispatchers.IO) { loadRun(tree, harness) }
+private fun SessionRegistry.launch(tree: SessionTree, active: ActiveRun, run: suspend (Agent) -> RunResult) {
     tree.root.run = active
     changes.announce()
     active.launch {

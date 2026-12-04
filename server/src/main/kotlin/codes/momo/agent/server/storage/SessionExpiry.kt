@@ -7,6 +7,12 @@ import kotlin.time.Duration.Companion.days
 
 internal val SESSION_RETENTION: Duration = 90.days
 
+internal fun SessionStore.deleteFoldersWithoutLog() {
+    foldersWithoutLog().forEach { folder ->
+        runCatching { delete(folder) }.onFailure { logger.warn("Session folder $folder could not be removed.", it) }
+    }
+}
+
 internal fun SessionStore.deleteExpiredTrees() {
     val expiredBefore = System.currentTimeMillis() - SESSION_RETENTION.inWholeMilliseconds
     val forest = forest()

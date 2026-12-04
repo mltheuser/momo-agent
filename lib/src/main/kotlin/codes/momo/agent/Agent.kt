@@ -56,9 +56,8 @@ public class Agent internal constructor(
         harness: Harness,
         client: AiRouterClient,
         environment: ExecutionEnvironment,
-        title: String,
         eventListener: AgentEventListener = NoOpAgentEventListener,
-    ) : this(harness, client, environment, eventListener, SessionState.Fresh(title))
+    ) : this(harness, client, environment, eventListener, SessionState.Fresh())
 
     internal val subagents: Subagents =
         Subagents(this, harness.subagents.keys, client, session.spawned)
@@ -88,23 +87,16 @@ public class Agent internal constructor(
     public val isRunning: Boolean
         get() = running.get()
 
-    private val emitter = AgentEventEmitter(eventListener, session.nextSequenceId, session.selection)
+    private val emitter = AgentEventEmitter(eventListener, session.nextSequenceId)
 
     public val sessionId: String = session.id
 
-    public var title: String = session.title
-        set(value) {
-            field = value
-            emitter.emit { id, at -> AgentEvent.SessionRenamed(id, at, value) }
+    private val startingSettings: RunSettings? = session.startingSettings
+
+    internal suspend fun runSettings(): RunSettings =
+        eventListener.settingsFor(sessionId) ?: checkNotNull(startingSettings) {
+            "session $sessionId was started without settings; only a root can lack them."
         }
-
-    public fun recordSelection(patch: SelectionPatch) {
-        emitter.emit { id, at -> AgentEvent.SelectionChanged(id, at, patch) }
-    }
-
-    internal fun runSettings(): RunSettings = checkNotNull(emitter.selection.runSettings()) {
-        "session $sessionId has no chat model selected; only a root can lack one."
-    }
 
     private val history: MutableList<ChatMessage> = mutableListOf<ChatMessage>().apply {
         add(systemMessage(harness.instructions))
@@ -121,12 +113,11 @@ public class Agent internal constructor(
                     sequenceId = id,
                     timestampMillis = at,
                     sessionId = sessionId,
-                    title = title,
                     harnessPath = harness.folder?.toString(),
                     workspace = environment.workspacePath,
                     parent = session.parent,
                     depth = depth,
-                    settings = session.settings,
+                    settings = startingSettings,
                 )
             }
         }
@@ -317,7 +308,7 @@ public class Agent internal constructor(
         settings: RunSettings,
     ): Agent {
         val childHarness = harness.subagents.getValue(type).harness
-        val session = SessionState.Fresh(title = name, parent = sessionId, depth = depth + 1, settings = settings)
+        val session = SessionState.Fresh(parent = sessionId, depth = depth + 1, startingSettings = settings)
 
         val listener = eventListener.subagentListener(name, session.id)
         emitter.emit { id, at -> AgentEvent.SubagentSpawned(id, at, name, session.id, type) }

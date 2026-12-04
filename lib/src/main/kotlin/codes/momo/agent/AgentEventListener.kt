@@ -8,6 +8,9 @@ public fun interface AgentEventListener {
         NoOpAgentEventListener
 
     public suspend fun storedEventsFor(sessionId: String): List<AgentEvent>? = null
+
+    /** The settings a subagent's next run uses, for a host that keeps them; null leaves it its spawn settings. */
+    public suspend fun settingsFor(sessionId: String): RunSettings? = null
 }
 
 internal object NoOpAgentEventListener : AgentEventListener {

@@ -18,6 +18,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -42,6 +43,8 @@ class SessionExpiryLiveTest {
             storeLog("corrupt", OLD, NOT_UTF_8) to "a corrupt log is a tree of its own and expires by its own age",
         )
 
+        dataDir.resolve("sessions/never-started").createDirectories().resolve("session.json").writeText("{}")
+
         LiveServerProcess.start(dataDir).use { server ->
             liveHttpClient(server.baseUrl).use { http ->
                 runBlocking {
@@ -55,7 +58,7 @@ class SessionExpiryLiveTest {
         assertEquals(
             kept.keys,
             dataDir.resolve("sessions").listDirectoryEntries().map { it.name }.toSet(),
-            "an expired tree leaves the store",
+            "an expired tree leaves the store, and so does a folder a kill left without a log",
         )
     }
 
@@ -64,11 +67,9 @@ class SessionExpiryLiveTest {
             sequenceId = 0,
             timestampMillis = 0,
             sessionId = id,
-            title = id,
             harnessPath = null,
             workspace = "/work",
             parent = parent,
-            settings = null,
         )
         return storeLog(id, age, "${encodeLogLine(started)}\n".toByteArray())
     }

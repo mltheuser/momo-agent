@@ -3,12 +3,14 @@ package codes.momo.agent.server.session
 import codes.momo.agent.Agent
 import codes.momo.agent.AgentEvent
 import codes.momo.agent.AgentEventListener
+import codes.momo.agent.RunSettings
 import codes.momo.agent.environment.ExecutionEnvironment
 import codes.momo.agent.harness.Harness
 import codes.momo.agent.loadedSubagentBySessionId
 import codes.momo.agent.server.storage.CorruptSessionException
 import codes.momo.agent.server.storage.EventLogWriter
 import codes.momo.agent.server.storage.readEventsOrNull
+import codes.momo.agent.server.storage.readMetadata
 import codes.momo.agent.subagentBySessionId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +73,12 @@ internal class TreeMemberListener(
 
     override fun listenerForSubagent(name: String, sessionId: String): AgentEventListener {
         registry.register(sessionId)
-        return TreeMemberListener(registry, logs, logs.computeIfAbsent(sessionId) { registry.store.writer(sessionId) })
+        val log = logs.computeIfAbsent(sessionId) { EventLogWriter(registry.store, sessionId, titleIfStarted = name) }
+        return TreeMemberListener(registry, logs, log)
+    }
+
+    override suspend fun settingsFor(sessionId: String): RunSettings? = withContext(Dispatchers.IO) {
+        registry.store.readMetadata(sessionId).selection.runSettings()
     }
 
     override suspend fun storedEventsFor(sessionId: String): List<AgentEvent>? = withContext(Dispatchers.IO) {
@@ -83,7 +90,7 @@ internal fun SessionRegistry.loadRun(tree: SessionTree, harness: Harness): Activ
     val started = store.readSessionStarted(tree.id)
     val environment = ExecutionEnvironment(Path.of(started.workspace))
     val logs = ConcurrentHashMap<String, EventLogWriter>()
-    val log = store.writer(tree.id).also { logs[tree.id] = it }
+    val log = EventLogWriter(store, tree.id).also { logs[tree.id] = it }
     val listener = TreeMemberListener(this, logs, log)
     val agent = try {
         Agent.load(store.readEvents(tree.id), harness, client, environment, listener)

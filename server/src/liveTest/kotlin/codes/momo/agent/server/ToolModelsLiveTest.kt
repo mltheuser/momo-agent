@@ -4,8 +4,6 @@ import ai.router.sdk.ModelList
 import ai.router.sdk.search.SearchModel
 import codes.momo.agent.AgentEvent
 import codes.momo.agent.RunResult
-import codes.momo.agent.SelectionPatch
-import codes.momo.agent.SessionSelection
 import codes.momo.agent.server.fixtures.localWorkspace
 import codes.momo.agent.server.fixtures.writeHarness
 import codes.momo.agent.server.rig.assertRejected
@@ -20,6 +18,8 @@ import codes.momo.agent.server.rig.select
 import codes.momo.agent.server.rig.sessionInfo
 import codes.momo.agent.server.rig.toolModelsResponse
 import codes.momo.agent.server.rig.withLiveServer
+import codes.momo.agent.server.storage.SelectionPatch
+import codes.momo.agent.server.storage.SessionSelection
 import io.ktor.client.call.body
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode

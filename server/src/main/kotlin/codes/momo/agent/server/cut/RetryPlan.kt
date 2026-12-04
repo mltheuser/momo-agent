@@ -8,7 +8,7 @@ import codes.momo.agent.server.storage.SessionConflictException
 internal class RetryPlan(val lastSurvivingSequenceId: Long, val settings: RunSettings)
 
 internal fun retryPlan(events: List<AgentEvent>): RetryPlan {
-    val tail = events.lastOrNull { !it.isPreservedByACut() }
+    val tail = events.lastOrNull()
     if ((tail as? AgentEvent.RunFinished)?.status != RunResult.Status.ERROR) {
         throw SessionConflictException("Nothing to retry: the session's last run did not fail.")
     }

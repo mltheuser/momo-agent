@@ -5,9 +5,6 @@ import ai.router.sdk.chat.ChatFeature
 import ai.router.sdk.chat.ChatModel
 import ai.router.sdk.chat.ReasoningEffort
 import codes.momo.agent.AgentEvent
-import codes.momo.agent.ChatSelection
-import codes.momo.agent.SelectionPatch
-import codes.momo.agent.SessionSelection
 import codes.momo.agent.server.fixtures.harnessPath
 import codes.momo.agent.server.fixtures.localWorkspace
 import codes.momo.agent.server.fixtures.writeHarness
@@ -47,6 +44,9 @@ import codes.momo.agent.server.rig.withChangeStream
 import codes.momo.agent.server.rig.withLiveServer
 import codes.momo.agent.server.session.SessionStatus
 import codes.momo.agent.server.session.SessionSummary
+import codes.momo.agent.server.storage.ChatSelection
+import codes.momo.agent.server.storage.SelectionPatch
+import codes.momo.agent.server.storage.SessionSelection
 import io.ktor.client.call.body
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -58,6 +58,7 @@ import java.nio.file.Path
 import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 import kotlin.io.path.writeBytes
 import kotlin.test.assertContains
@@ -171,10 +172,8 @@ class SessionSurfaceLiveTest {
             id,
             before.first().sequenceId
         ).assertRejected("invalid_request", "naming the session_started")
-        http.renameSession(id, "Renamed, then named as a cut point")
-        val renamed = assertIs<AgentEvent.SessionRenamed>(http.events(id).last())
-        http.rewindResponse(id, renamed.sequenceId).assertRejected("invalid_request", "naming a preserved event")
-        http.rewindResponse(id, renamed.sequenceId + 100).assertRejected("invalid_request", "an absent sequence ID")
+        http.rewindResponse(id, before.last().sequenceId + 100)
+            .assertRejected("invalid_request", "an absent sequence ID")
         listOf("{}", """{"firstDeletedSequenceId": "not-a-number"}""").forEach { body ->
             http.rawRewindResponse(id, body).assertRejected("invalid_request", "rewind body '$body'")
         }
@@ -182,8 +181,7 @@ class SessionSurfaceLiveTest {
         http.sessionsResponse(workspace = null).assertRejected("invalid_request", "an unscoped listing")
         http.sessionsResponse(workspace = "relative/path").assertRejected("invalid_request", "a relative workspace")
 
-        assertEquals(before + renamed, http.events(id), "a rejected request leaves the log as it was")
-        assertEquals("Renamed, then named as a cut point", http.sessionInfo(id).title)
+        assertEquals(before, http.events(id), "a rejected request leaves the log as it was")
     }
 
     @Test
@@ -225,7 +223,7 @@ class SessionSurfaceLiveTest {
     }
 
     @Test
-    @DisplayName("Rename and select append to the stored log between runs, each ringing the change stream")
+    @DisplayName("Rename and select change the session beside its log, each ringing the change stream")
     fun renameAndSelectBetweenRuns() = withLiveServer { http ->
         val id = http.createSession(harnessPath(tempDir), localWorkspace(tempDir, "metadata")).id
 
@@ -236,10 +234,7 @@ class SessionSurfaceLiveTest {
             val selected = stream.signalled("a selection") { http.select(id, SelectionPatch(chat = PICKED)) }
             assertEquals(SessionStatus.IDLE, selected.status, "a selection starts no run")
         }
-        val appended = http.events(id).drop(1)
-        assertEquals("Chosen title", assertIs<AgentEvent.SessionRenamed>(appended[0]).title)
-        assertEquals(SelectionPatch(chat = PICKED), assertIs<AgentEvent.SelectionChanged>(appended[1]).patch)
-        assertEquals(listOf(1L, 2L), appended.map { it.sequenceId }, "appended gaplessly after session_started")
+        assertIs<AgentEvent.SessionStarted>(http.events(id).single(), "neither is an event of the conversation")
         val info = http.sessionInfo(id)
         assertEquals("Chosen title", info.title)
         assertEquals(SessionSelection(PICKED, emptyMap()), info.selection)
@@ -247,16 +242,25 @@ class SessionSurfaceLiveTest {
     }
 
     @Test
-    @DisplayName("Corrupt stored state is loud, never poison: skipped by the list, a 500 on lookup, deletable")
+    @DisplayName(
+        "Corrupt stored state is loud, never poison: a 500 on lookup, deletable, " +
+            "and listed only while its first line still reads"
+    )
     fun corruptStateIsLoudNeverPoison() = withLiveServer { http ->
         val workspace = localWorkspace(tempDir, "shared")
         val healthy = http.createSession(harnessPath(tempDir), workspace)
 
-        CORRUPT_LOGS.forEach { (what, log) ->
+        CORRUPT_LOGS.forEach { (what, corruption) ->
             val corrupt = http.createSession(harnessPath(tempDir), workspace)
-            sharedLiveServer.dataDir.resolve("sessions/${corrupt.id}/events.jsonl").writeBytes(log)
+            val log = sharedLiveServer.dataDir.resolve("sessions/${corrupt.id}/events.jsonl")
+            val listed = corruption.keepsFirstLine
+            log.writeBytes((if (listed) log.readBytes() else byteArrayOf()) + corruption.bytes)
             try {
-                assertEquals(listOf(healthy.id), http.sessions(workspace).map { it.id }, "$what is skipped")
+                assertEquals(
+                    listOfNotNull(healthy.id, corrupt.id.takeIf { listed }),
+                    http.sessions(workspace).map { it.id },
+                    "$what: the list reads no further than a log's first line",
+                )
                 val lookup = http.sessionInfoResponse(corrupt.id)
                 assertEquals(HttpStatusCode.InternalServerError, lookup.status, what)
                 assertEquals("corrupt_session", lookup.body<ApiError>().code, what)
@@ -332,5 +336,10 @@ class SessionSurfaceLiveTest {
 
 private val PICKED = ChatSelection("picked-model", ReasoningEffort.HIGH)
 
-private val CORRUPT_LOGS: Map<String, ByteArray> =
-    mapOf("not JSON" to "not json".toByteArray(), "not UTF-8" to byteArrayOf(0xFF.toByte()))
+private class Corruption(val bytes: ByteArray, val keepsFirstLine: Boolean = false)
+
+private val CORRUPT_LOGS: Map<String, Corruption> = mapOf(
+    "not JSON" to Corruption("not json".toByteArray()),
+    "not UTF-8" to Corruption(byteArrayOf(0xFF.toByte())),
+    "broken after its first line" to Corruption("not json\n{}\n".toByteArray(), keepsFirstLine = true),
+)

@@ -2,7 +2,6 @@ package codes.momo.agent.server.rig
 
 import codes.momo.agent.AgentEvent
 import codes.momo.agent.RunSettings
-import codes.momo.agent.SelectionPatch
 import codes.momo.agent.server.ApiError
 import codes.momo.agent.server.CreateSessionRequest
 import codes.momo.agent.server.PromptRequest
@@ -14,6 +13,7 @@ import codes.momo.agent.server.TitleRequest
 import codes.momo.agent.server.session.SessionInfo
 import codes.momo.agent.server.session.SessionStatus
 import codes.momo.agent.server.session.SessionSummary
+import codes.momo.agent.server.storage.SelectionPatch
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO

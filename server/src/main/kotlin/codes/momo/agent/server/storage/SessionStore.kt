@@ -11,6 +11,7 @@ import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.useLines
 
 internal class SessionStore(dataDir: Path) {
@@ -26,40 +27,50 @@ internal class SessionStore(dataDir: Path) {
             emptyList()
         }
 
-    fun readSessionStarted(id: String): AgentEvent.SessionStarted = readingLog(id) { file ->
-        val line = file.useLines { lines -> lines.firstOrNull { it.isNotBlank() } }
+    fun readSessionStarted(id: String): AgentEvent.SessionStarted = reading(id) {
+        val line = logFile(id).useLines { lines -> lines.firstOrNull { it.isNotBlank() } }
         decodeLogLineAs(line.orEmpty())
     }
 
-    fun readEvents(id: String): List<AgentEvent> = readingLog(id) { file ->
-        val events = file.readLogLines<AgentEvent> { Json.decodeFromString(it) }
+    fun readEvents(id: String): List<AgentEvent> = reading(id) {
+        val events = logFile(id).readLogLines<AgentEvent> { Json.decodeFromString(it) }
         if (events.firstOrNull() !is AgentEvent.SessionStarted) {
             throw CorruptSessionException(id, "the log does not begin with a session_started event")
         }
         events
     }
 
-    fun readLines(id: String): List<LogLine> = readingLog(id) { file -> file.readLogLines(::parseLogLine) }
+    fun readLines(id: String): List<LogLine> = reading(id) { logFile(id).readLogLines(::parseLogLine) }
 
-    fun lastWrittenMillis(id: String): Long = readingLog(id) { file -> file.getLastModifiedTime().toMillis() }
+    fun lastWrittenMillis(id: String): Long = reading(id) { logFile(id).getLastModifiedTime().toMillis() }
 
     fun rewriteLog(id: String, lines: List<String>) {
         replaceAtomically(logFile(id), lines.joinToString(separator = "\n", postfix = "\n"))
     }
 
-    fun writer(id: String? = null): EventLogWriter = EventLogWriter(id, ::logFile)
-
+    // The log goes first: a folder without one is no session, whatever else it still holds.
     fun delete(id: String) {
         val directory = logFile(id).parent
         if (!directory.isDirectory()) {
             return
         }
+        Files.deleteIfExists(logFile(id))
         directory.listDirectoryEntries().forEach(Files::deleteIfExists)
         Files.deleteIfExists(directory)
     }
 
-    inline fun <T> readingLog(id: String, read: (Path) -> T): T = try {
-        read(logFile(id))
+    /** What a creation or deletion cut short by a kill left behind. */
+    fun foldersWithoutLog(): List<String> =
+        if (sessionsDir.isDirectory()) {
+            sessionsDir.listDirectoryEntries()
+                .filter { it.isDirectory() && !it.resolve(EVENTS_FILE).isRegularFile() }
+                .map { it.name }
+        } else {
+            emptyList()
+        }
+
+    inline fun <T> reading(id: String, read: () -> T): T = try {
+        read()
     } catch (_: NoSuchFileException) {
         throw UnknownSessionException(id)
     } catch (failure: IOException) {
@@ -68,7 +79,7 @@ internal class SessionStore(dataDir: Path) {
         throw CorruptSessionException(id, failure.message, failure)
     }
 
-    private fun logFile(id: String): Path = sessionsDir.resolve(id).resolve(EVENTS_FILE)
+    fun logFile(id: String): Path = sessionsDir.resolve(id).resolve(EVENTS_FILE)
 }
 
 internal fun SessionStore.readEventsOrNull(id: String): List<AgentEvent>? = try {

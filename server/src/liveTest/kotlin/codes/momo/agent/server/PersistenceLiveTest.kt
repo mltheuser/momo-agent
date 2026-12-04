@@ -2,15 +2,12 @@ package codes.momo.agent.server
 
 import ai.router.sdk.chat.ReasoningEffort
 import codes.momo.agent.AgentEvent
-import codes.momo.agent.ChatSelection
 import codes.momo.agent.RunResult
-import codes.momo.agent.SelectionPatch
 import codes.momo.agent.server.fixtures.liveHarness
 import codes.momo.agent.server.fixtures.localWorkspace
 import codes.momo.agent.server.rig.LiveServerProcess
 import codes.momo.agent.server.rig.awaitRunEnd
 import codes.momo.agent.server.rig.createSession
-import codes.momo.agent.server.rig.events
 import codes.momo.agent.server.rig.liveHttpClient
 import codes.momo.agent.server.rig.prompt
 import codes.momo.agent.server.rig.renameSession
@@ -18,6 +15,8 @@ import codes.momo.agent.server.rig.select
 import codes.momo.agent.server.rig.sessionInfo
 import codes.momo.agent.server.rig.sessions
 import codes.momo.agent.server.session.SessionStatus
+import codes.momo.agent.server.storage.ChatSelection
+import codes.momo.agent.server.storage.SelectionPatch
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.DisplayName
@@ -79,11 +78,7 @@ private suspend fun HttpClient.readTheTokenAndDecorate(
     renameSession(id, KEPT_TITLE)
     select(id, SelectionPatch(chat = PICKED))
 
-    return FirstProcessOutcome(
-        id,
-        assertIs<AgentEvent.SelectionChanged>(events(id).last()).sequenceId,
-        finished.turnsUsed
-    )
+    return FirstProcessOutcome(id, finished.sequenceId, finished.turnsUsed)
 }
 
 private suspend fun HttpClient.recallTheToken(before: FirstProcessOutcome, workspace: String) {
@@ -95,8 +90,8 @@ private suspend fun HttpClient.recallTheToken(before: FirstProcessOutcome, works
 
     assertEquals(SessionStatus.IDLE, reloaded.status)
     assertEquals(before.turnsUsed, reloaded.lastRun?.turnsUsed)
-    assertEquals(KEPT_TITLE, reloaded.title, "the title is derived from the stored log")
-    assertEquals(PICKED, reloaded.selection.chat, "the selection is derived from the stored log")
+    assertEquals(KEPT_TITLE, reloaded.title, "the title is stored beside the log")
+    assertEquals(PICKED, reloaded.selection.chat, "the selection is stored beside the log")
 
     prompt(before.id, "Remind me of the exact token you read — you already have it in this conversation.")
     val log = awaitRunEnd(before.id)

@@ -4,6 +4,7 @@ import codes.momo.agent.Agent
 import codes.momo.agent.environment.ExecutionEnvironment
 import codes.momo.agent.harness.Harness
 import codes.momo.agent.server.storage.EventLogFailedException
+import codes.momo.agent.server.storage.EventLogWriter
 import codes.momo.agent.server.storage.ifReadable
 import codes.momo.agent.server.storage.pathTo
 import kotlinx.coroutines.Dispatchers
@@ -22,9 +23,9 @@ internal suspend fun SessionRegistry.create(harnessPath: String, workspace: Stri
             val harnessFolder = Path.of(harnessPath)
             val harness = Harness.load(harnessFolder)
             val environment = ExecutionEnvironment(Path.of(workspace))
-            val log = store.writer()
+            val log = EventLogWriter(store, sessionId = null, title ?: harnessFolder.fileName.toString())
             val listener = TreeMemberListener(this@create, ConcurrentHashMap(), log)
-            val agent = Agent(harness, client, environment, title ?: harnessFolder.fileName.toString(), listener)
+            val agent = Agent(harness, client, environment, listener)
             try {
                 log.close()
             } catch (failure: IOException) {

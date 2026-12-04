@@ -8,7 +8,9 @@ import codes.momo.agent.server.rig.assertRejected
 import codes.momo.agent.server.rig.awaitRunEnd
 import codes.momo.agent.server.rig.createSession
 import codes.momo.agent.server.rig.events
+import codes.momo.agent.server.rig.liveSettings
 import codes.momo.agent.server.rig.prompt
+import codes.momo.agent.server.rig.renameSession
 import codes.momo.agent.server.rig.rewindResponse
 import codes.momo.agent.server.rig.rewindSession
 import codes.momo.agent.server.rig.sessionInfo
@@ -76,10 +78,13 @@ class RewindLiveTest {
         assertEquals(RunResult.Status.COMPLETED, assertIs<AgentEvent.RunFinished>(firstRun.last()).status)
         val started = assertIs<AgentEvent.SessionStarted>(firstRun.first())
         val runStart = firstRun.first { it is AgentEvent.RunStarted }.sequenceId
+        http.renameSession(id, "Kept through the rewind")
 
         val rewound = http.rewindSession(id, runStart)
 
         assertEquals(SessionStatus.IDLE, rewound.session.status, "the next run loads the cut log")
+        assertEquals("Kept through the rewind", rewound.session.title, "a rewind leaves the title")
+        assertEquals(liveSettings, http.sessionInfo(id).selection.runSettings(), "and the model selection")
         assertNull(http.sessionInfo(id).lastRun, "a log with no run has no consumption to report")
         assertEquals(listOf<AgentEvent>(started), http.events(id), "only the session_started is left")
 

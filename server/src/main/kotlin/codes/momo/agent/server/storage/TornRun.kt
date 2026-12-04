@@ -9,12 +9,12 @@ import java.io.IOException
 import java.nio.file.Path
 
 internal fun SessionStore.repairTornRun(id: String, timestampMillis: Long): List<AgentEvent> {
-    val openRun = readingLog(id) { file ->
-        file.openRun()?.map { Json.decodeFromString<AgentEvent>(it.json) }
+    val openRun = reading(id) {
+        logFile(id).openRun()?.map { Json.decodeFromString<AgentEvent>(it.json) }
     } ?: return emptyList()
     val repairs = repairInterruptedRun(openRun, timestampMillis)
     try {
-        writer(id).use { log -> repairs.forEach(log::onEvent) }
+        EventLogWriter(this, id).use { log -> repairs.forEach(log::onEvent) }
     } catch (failure: IOException) {
         throw EventLogFailedException(failure)
     }

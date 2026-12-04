@@ -5,13 +5,14 @@ import codes.momo.agent.AgentEventListener
 import java.io.BufferedWriter
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import kotlin.io.path.createDirectories
 
+/** A session that starts through this writer gets its metadata file first, titled [titleIfStarted]. */
 internal class EventLogWriter(
+    private val store: SessionStore,
     private var sessionId: String?,
-    private val logFileOf: (sessionId: String) -> Path,
+    private val titleIfStarted: String? = null,
 ) : AgentEventListener, AutoCloseable {
 
     private var writer: BufferedWriter? = null
@@ -46,10 +47,13 @@ internal class EventLogWriter(
     }
 
     private fun openWriter(event: AgentEvent): BufferedWriter {
-        val id = sessionId
-            ?: (event as? AgentEvent.SessionStarted)?.sessionId?.also { sessionId = it }
-            ?: error("a fresh session's first event must be SessionStarted, got: $event")
-        val file = logFileOf(id)
+        if (event is AgentEvent.SessionStarted) {
+            sessionId = event.sessionId
+            val title = checkNotNull(titleIfStarted) { "session ${event.sessionId} starts without a title" }
+            store.writeMetadata(event.sessionId, SessionMetadata(title, SessionSelection.startingWith(event.settings)))
+        }
+        val id = checkNotNull(sessionId) { "a fresh session's first event must be SessionStarted, got: $event" }
+        val file = store.logFile(id)
         file.parent.createDirectories()
         file.dropTornTail()
         return Files.newBufferedWriter(file, StandardOpenOption.CREATE, StandardOpenOption.APPEND)

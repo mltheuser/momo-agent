@@ -4,9 +4,7 @@ import ai.router.sdk.ModelList
 import ai.router.sdk.chat.ChatModel
 import ai.router.sdk.chat.ReasoningEffort
 import codes.momo.agent.AgentEvent
-import codes.momo.agent.ChatSelection
 import codes.momo.agent.RunResult
-import codes.momo.agent.SelectionPatch
 import codes.momo.agent.server.fixtures.localWorkspace
 import codes.momo.agent.server.fixtures.writeHarness
 import codes.momo.agent.server.rig.awaitLogged
@@ -26,6 +24,8 @@ import codes.momo.agent.server.rig.stopResponse
 import codes.momo.agent.server.rig.withLiveServer
 import codes.momo.agent.server.session.ParentSession
 import codes.momo.agent.server.session.SessionStatus
+import codes.momo.agent.server.storage.ChatSelection
+import codes.momo.agent.server.storage.SelectionPatch
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.http.HttpStatusCode
