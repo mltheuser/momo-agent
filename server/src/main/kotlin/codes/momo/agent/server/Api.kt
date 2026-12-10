@@ -11,6 +11,7 @@ import codes.momo.agent.server.change.ChangeSignal
 import codes.momo.agent.server.script.ScriptRegistry
 import codes.momo.agent.server.session.SessionRegistry
 import codes.momo.agent.server.session.SessionSummary
+import codes.momo.agent.server.session.compact
 import codes.momo.agent.server.session.create
 import codes.momo.agent.server.session.delete
 import codes.momo.agent.server.session.events
@@ -191,6 +192,11 @@ private fun Route.singleSessionRoutes(registry: SessionRegistry) {
         val id = call.idParameter()
         registry.retryRun(id)
         call.respond(HttpStatusCode.Accepted, registry.summary(id))
+    }
+    post("/compact") {
+        val id = call.idParameter()
+        registry.compact(id)
+        call.respond(registry.summary(id))
     }
     post("/rewind") {
         val request = call.receive<RewindRequest>()

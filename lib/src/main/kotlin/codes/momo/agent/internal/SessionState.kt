@@ -95,8 +95,9 @@ private fun conversationFrom(events: List<AgentEvent>): List<ChatMessage> {
     require(events.unansweredToolCalls().isEmpty()) {
         "Not a loadable session log: the last turn has tool calls without a tool_call_finished. Repair the log first."
     }
-    return events.mapNotNull { event ->
+    return events.drop(events.indexOfLast { it is AgentEvent.ContextCompacted }.coerceAtLeast(0)).mapNotNull { event ->
         when (event) {
+            is AgentEvent.ContextCompacted -> summaryMessage(event.summary)
             is AgentEvent.RunStarted -> userMessage(event.userMessage, event.attachments)
             is AgentEvent.LlmCallFinished -> event.message
             is AgentEvent.ToolCallFinished -> toolResultMessage(event.callId, event.resultText, event.media)

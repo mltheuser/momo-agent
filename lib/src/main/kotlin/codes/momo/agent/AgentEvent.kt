@@ -176,4 +176,16 @@ public sealed interface AgentEvent {
 
         val elapsed: Duration,
     ) : AgentEvent
+
+    /**
+     * From here on the model sees [summary] in place of every event before this one. The log keeps those events;
+     * cutting this one away undoes the compaction.
+     */
+    @Serializable
+    @SerialName("context_compacted")
+    public data class ContextCompacted(
+        override val sequenceId: Long,
+        override val timestampMillis: Long,
+        val summary: String,
+    ) : AgentEvent
 }

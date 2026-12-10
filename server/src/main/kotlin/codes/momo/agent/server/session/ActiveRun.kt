@@ -32,9 +32,7 @@ internal class ActiveRun(
 
     private val job = Job()
 
-    fun launch(block: suspend () -> Unit) {
-        CoroutineScope(job + Dispatchers.Default).launch { block() }
-    }
+    fun launch(block: suspend () -> Unit): Job = CoroutineScope(job + Dispatchers.Default).launch { block() }
 
     suspend fun abort() {
         withContext(NonCancellable) { job.cancelAndJoin() }

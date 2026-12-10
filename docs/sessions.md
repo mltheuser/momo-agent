@@ -13,8 +13,7 @@ folder `<data-dir>/sessions/<id>/`:
 The two files are the single source of truth. Nothing lives in memory between runs: a prompt
 loads the agent from the log, runs it, and drops it again.
 
-A session's `status` is `running` while this server executes a run on it and
-`idle` otherwise.
+A session's `status` is `running` while this server executes a run on it (e.g prompt, compaction) and `idle` otherwise.
 
 Every graceful end of a run leaves the log settled. Killing the server mid-run is the one
 way to leave a log unsettled. Before serving one session's log or detail, or acting on it,
@@ -31,10 +30,11 @@ A user opens a project, creates a session over the `coder` harness, and works:
 3. **Retry** after a run ended `error` (the router was down). The session goes back to exactly the state it was in before the failed LLM call was attempted. The call is made again with the same settings.
 4. **Rewind** to before "Add a test for the parser" because the approach was wrong. That prompt and every event after it are deleted from the log. The workspace is not rewound. A rewind cuts from a user message; naming any other event is rejected.
 5. **Kill** the server mid-run. Nothing gets to finish: the log is left in an incomplete state. The next read of the session repairs and settles it.
-6. **Delete** once the session is no longer needed. The session's folder is removed.
-7. **Expire** once the session's whole tree has gone unused for the retention period (`SESSION_RETENTION` in the server's `storage` package); the next server start deletes the tree. Unused means that none of the tree's log files was modified.
+6. **Compact** once the conversation has grown too long. The model writes a summary of the conversation so far, which is appended to the log as `context_compacted`. From then on the model sees that summary in place of everything before it.
+7. **Delete** once the session is no longer needed. The session's folder is removed.
+8. **Expire** once the session's whole tree has gone unused for the retention period (`SESSION_RETENTION` in the server's `storage` package); the next server start deletes the tree. Unused means that none of the tree's log files was modified.
 
-A prompt while a run is in flight, or a rewind or retry while any run in the
+Any input while a run is in flight, or a rewind, retry or compaction while any run in the
 session's tree is in flight, is refused.
 
 ## Parent and subagent sessions

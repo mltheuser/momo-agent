@@ -34,6 +34,7 @@ hold the internals.
 | settled | A log whose last run has its `run_finished` and whose last turn has every `tool_call_finished`. Before serving one session's log or detail, or acting on it, the server settles its tree. |
 | stop | The user's run-scoped command. Records a `stopped` outcome. |
 | rewind | Cutting the stored log back to before a user message. |
+| compact | Replacing what the model sees of a session so far with a summary. |
 | expire | Deleting a session tree that went unused for the retention period. |
 | corrupt | A session whose log cannot be read as a valid event log. |
 | retry | Cutting a failed run back to before its failed LLM call and making that call again under the run's own settings; no trace of the failure remains. |

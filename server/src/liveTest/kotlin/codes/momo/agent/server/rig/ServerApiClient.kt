@@ -188,6 +188,9 @@ internal suspend fun HttpClient.retryRun(sessionId: String): SessionSummary {
 
 internal suspend fun HttpClient.retryResponse(sessionId: String): HttpResponse = post("/v1/sessions/$sessionId/retry")
 
+internal suspend fun HttpClient.compactResponse(sessionId: String): HttpResponse =
+    post("/v1/sessions/$sessionId/compact")
+
 internal suspend fun HttpClient.eventsResponse(sessionId: String): HttpResponse = get("/v1/sessions/$sessionId/events")
 
 internal suspend fun HttpClient.events(sessionId: String): List<AgentEvent> = eventsResponse(sessionId).body()

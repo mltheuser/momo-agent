@@ -12,6 +12,7 @@ import codes.momo.agent.environment.ExecutionEnvironment
 import codes.momo.agent.harness.Harness
 import codes.momo.agent.harness.SUBAGENT_TOOL_NAMES
 import codes.momo.agent.internal.AgentEventEmitter
+import codes.momo.agent.internal.COMPACTION_PROMPT
 import codes.momo.agent.internal.RETRY_BACKOFFS
 import codes.momo.agent.internal.RunBudgets
 import codes.momo.agent.internal.SessionState
@@ -23,6 +24,7 @@ import codes.momo.agent.internal.cutShortToolResult
 import codes.momo.agent.internal.resolvePromptAttachments
 import codes.momo.agent.internal.restoredSession
 import codes.momo.agent.internal.retryTransientFailures
+import codes.momo.agent.internal.summaryMessage
 import codes.momo.agent.internal.systemMessage
 import codes.momo.agent.internal.toolResultMessage
 import codes.momo.agent.internal.unansweredToolCalls
@@ -106,6 +108,9 @@ public class Agent internal constructor(
     @Volatile // stop() reads it from the caller's thread; the run writes it from its own.
     private var currentRun: RunState? = null
 
+    @Volatile // As currentRun.
+    private var compaction: Job? = null
+
     init {
         if (session is SessionState.Fresh) {
             emitter.emit { id, at ->
@@ -148,7 +153,49 @@ public class Agent internal constructor(
         }
     }
 
+    /**
+     * Replaces the conversation so far with a summary [settings]' model writes. A [stop] ends it with nothing
+     * changed; a failure is thrown, with nothing changed either.
+     */
+    public suspend fun compact(settings: RunSettings) {
+        check(running.compareAndSet(false, true)) {
+            "A run is already running on this agent — await the active one before compacting."
+        }
+        val job = Job(coroutineContext[Job])
+        compaction = job
+        try {
+            val summary = withContext(job) { summaryOf(settings) }
+            emitter.emit { id, at -> AgentEvent.ContextCompacted(id, at, summary) }
+            history.subList(1, history.size).clear()
+            history += summaryMessage(summary)
+        } catch (cancellation: CancellationException) {
+            if (!cancellation.isRunStopped()) {
+                throw cancellation
+            }
+        } finally {
+            compaction = null
+            job.complete()
+            running.set(false)
+        }
+    }
+
+    // The run's own tools and prefix: the provider's prompt cache is reused, and a history holding tool calls
+    // stays valid.
+    private suspend fun summaryOf(settings: RunSettings): String {
+        val chatSettings = ChatSettings(settings.model, settings.reasoningEffort, tools = toolDefinitions)
+        val response = client.chat.send(chatSettings, history + userMessage(COMPACTION_PROMPT))
+        val summary = response.message.text
+        check(response.message.toolCalls.isEmpty() && summary.isNotBlank()) {
+            "The model answered the summary request without a summary (finish_reason '${response.finishReason}')."
+        }
+        return summary
+    }
+
     public suspend fun stop() {
+        compaction?.let { compacting ->
+            compacting.cancel(RunStoppedException())
+            compacting.join()
+        }
         val run = currentRun ?: return
         // The cause is what makes this a stop, not an abort: every run cancelled by it, child runs the loop is
         // awaiting included, records STOPPED and stays promptable. A cancel without it records nothing.
